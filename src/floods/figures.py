@@ -15,6 +15,7 @@ HEALTH = style.CAT[1]     # rust
 SCHOOL = style.CAT[0]     # green
 LAND2 = "#ECE6DE"
 HEAD, FOOT = 1.5, 0.6
+MIN_MAP_H = 4.6   # inches
 SOURCE = "Source: flood extent {flood}; IBGE, Census 2022 and CNEFE 2022; BrazilPop{buildings}. Own calculations."
 
 
@@ -34,6 +35,16 @@ def _legend(fig, handles, x, y, title=None, **kw):
     leg = fig.legend(handles=handles, title=title, **opts)
     leg.get_title().set_fontweight("semibold")
     return leg
+
+
+def _pct(p):
+    """A share in whole percent, '<1%' for a share above zero that rounds to zero."""
+    return "<1%" if 0 < p < 0.5 else f"{p:.0f}%"
+
+
+def _label(entry):
+    """A map label: a place name, or (name, dx, dy) to move it dx, dy km from the place's representative point."""
+    return (entry, 0, 0) if isinstance(entry, str) else entry
 
 
 def _stat_lines(s, has_buildings):
@@ -61,12 +72,13 @@ def map_case(case, mun, places, flood, cnefe, s, out, width=10.5):
     frac = 0.66
     map_w = width * frac
     map_h = map_w * (maxy - miny + 2 * pad) / (maxx - minx + 2 * pad)
+    map_h = max(map_h, MIN_MAP_H)   # a wide, short map still leaves room for the two legends on the right
     H = map_h + HEAD + FOOT + 0.2
     fig = plt.figure(figsize=(width, H))
     ax = fig.add_axes([0.01, (FOOT + 0.2) / H, frac, map_h / H])
     ax.set_anchor("N")
     if case.group_label:
-        for g, color in zip(sorted(mun["group"].unique()), [style.LAND, LAND2]):
+        for g, color in zip(sorted(mun["group"].unique()), [style.LAND, LAND2] * len(mun)):
             mun[mun["group"] == g].plot(ax=ax, color=color, edgecolor="white", linewidth=0.6, zorder=0)
     else:
         mun.plot(ax=ax, color=style.LAND, edgecolor="white", linewidth=0.6, zorder=0)
@@ -79,10 +91,12 @@ def map_case(case, mun, places, flood, cnefe, s, out, width=10.5):
     e = hit[hit["cod_especie"] == 4]
     ax.scatter(e["x"], e["y"], s=16, marker="^", color=SCHOOL, edgecolor="white", linewidth=0.5, zorder=5)
     ax.scatter(h["x"], h["y"], s=18, marker="P", color=HEALTH, edgecolor="white", linewidth=0.5, zorder=6)
-    for name in [n for n in case.labels if n in places.index]:
+    for name, dx, dy in map(_label, case.labels):
+        if name not in places.index:
+            continue
         p = places.loc[name].geometry.representative_point()
-        ax.text(p.x, p.y, name, fontsize=8.5, fontweight="semibold", color=style.INK, ha="center", va="center",
-                path_effects=style.halo(2.5), zorder=7)
+        ax.text(p.x + dx * 1000, p.y + dy * 1000, name, fontsize=8.5, fontweight="semibold", color=style.INK,
+                ha="center", va="center", path_effects=style.halo(2.5), zorder=7)
     style.map_axes(ax, (minx, miny, maxx, maxy), pad=pad)
     km = 20 if (maxx - minx) > 60_000 else 5
     style.scalebar(ax, km=km, loc=(0.05, 0.03))
@@ -94,7 +108,8 @@ def map_case(case, mun, places, flood, cnefe, s, out, width=10.5):
                Line2D([], [], marker="^", ls="", color=SCHOOL, markeredgecolor="white", markersize=7,
                       label="Schools reached")]
     if case.group_label:
-        handles += [Patch(facecolor=c, label=g) for g, c in zip(sorted(mun["group"].unique()), [style.LAND, LAND2])]
+        groups = sorted(mun["group"].unique())
+        handles += [Patch(facecolor=c, label=g) for g, c in zip(groups, [style.LAND, LAND2] * len(groups))]
     leg = _legend(fig, handles, x0, 1 - HEAD / H)
     fig.canvas.draw()
     y = leg.get_window_extent().transformed(fig.transFigure.inverted()).y0 - 0.35 / H
@@ -124,7 +139,7 @@ def chart_case(case, table, s, out, top=12, width=11):
     a1.barh(y, d[value], color=REACHED, height=0.62)
     xmax = d[value].max() * 1.45
     for i, v, p in zip(y, d[value], d[f"pct_{base}"]):
-        a1.text(v + xmax * 0.01, i, f"{_fmt(v)} · {p:.0f}%", va="center", fontsize=7.5, color=style.INK)
+        a1.text(v + xmax * 0.01, i, f"{_fmt(v)} · {_pct(p)}", va="center", fontsize=7.5, color=style.INK)
     a1.set_yticks(y)
     a1.set_yticklabels(d[unit], fontsize=8)
     a1.set_xlim(0, xmax)
@@ -152,8 +167,9 @@ def chart_case(case, table, s, out, top=12, width=11):
     tot = s.set_index("item")
     lead = (f"{_fmt(tot.loc['people', 'reached'])} people" if "people" in tot.index
             else f"{_fmt(tot.loc['private_dwelling', 'reached'])} dwellings")
+    sub = f"{lead} lived at addresses inside the flood extent{case.observed}"
+    share = f"({tot.loc[base, 'pct']:.1f}% of the area's total)."
     style.header(fig, f"{case.title}: who and what the water reached",
-                 f"{lead} lived at addresses inside the flood extent{case.observed}"
-                 f" ({tot.loc[base, 'pct']:.1f}% of the area's total).")
+                 sub + ("\n" if len(sub) + len(share) > 110 else " ") + share)
     style.footer(fig, source(case))
     style.save(fig, out)

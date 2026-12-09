@@ -2,7 +2,7 @@
 footprints -> tables by census tract, neighborhood and municipality, and figures.
 
     python pipeline.py                                   # the registered cases and the paper, everything
-    python pipeline.py --case porto_alegre               # one registered case (valleys, porto_alegre)
+    python pipeline.py --case porto_alegre               # one registered case (see src/floods/cases.py)
     python pipeline.py --flood extent.gpkg --name my_flood                  # any flood extent in Brazil
     python pipeline.py --flood extent.gpkg --name my_flood --municipalities 4314902 4304606
     python pipeline.py --only reach                      # tables only
@@ -25,7 +25,8 @@ from floods import cases, config, data, detoni2025, figures, reach, style  # noq
 
 DOCS = Path(__file__).parent / "docs" / "img"
 CASE_FIGURES = ["map", "reached"]
-README_CASES = ["porto_alegre", "valleys"]
+README_CASES = ["guaiba_region", "guaiba_ada", "porto_alegre", "porto_alegre_peak", "valleys", "cai_valley",
+                "central_region", "sinos_gravatai", "guaiba_simulated"]
 PAPER_BUILDINGS = sum(detoni2025.PUBLISHED_VALLEY.values())   # buildings reached in the two valleys (paper)
 
 
