@@ -1,4 +1,4 @@
-# FLOODS-RS-2024
+# FLOODS-BR
 
 **Who and what a flood reached.** A pipeline that takes any flood extent in Brazil and returns, by municipality, neighborhood and census tract, what the water reached: the census addresses by kind (homes, schools, health facilities, shops...), the people and households that live there and, where there are footprints, the buildings. It started as the reproduction of a paper on the May 2024 floods in the small cities of Rio Grande do Sul, and the paper is still reproduced, number by number, as one step.
 

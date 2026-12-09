@@ -5,7 +5,7 @@ from .brand import *  # noqa: F401,F403  colors, data palettes, header, scalebar
 from .config import ROOT
 
 SOURCE = "Source: Possantti et al. (2024) flood extent; Google Open Buildings v3; IBGE; DAER-RS. Own calculations."
-REPO = "github.com/carolinafaccin/floods-rs-2024"
+REPO = "github.com/carolinafaccin/floods-br"
 
 
 def setup():
