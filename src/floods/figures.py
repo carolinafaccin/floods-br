@@ -1,39 +1,30 @@
-"""Figures in the project's visual identity (brand palette, Source Code Pro)."""
-import textwrap
-
+"""Figures of a case: a map of what the water reached and a chart by place and by address kind."""
 import geopandas as gpd
-import numpy as np
 import matplotlib.pyplot as plt
-import shapely
+import numpy as np
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch, Rectangle
+from matplotlib.patches import Patch
+from matplotlib.ticker import MaxNLocator
 
 from . import style
-from .config import CRS
+from .reach import KIND_LABEL
 
-URBAN, RURAL = style.CAT[1], style.CAT[0]   # rust, green (validated adjacent pair)
-FLOOD = style.PEACH                          # flood extent of 6 May 2024
-FLOODED = style.ORANGE                       # flooded buildings
-DRY = "#B9B1A8"                              # other buildings
-RIVER = "#A9BCA0"
+FLOOD = style.PEACH
+REACHED = style.ORANGE
+HEALTH = style.CAT[1]     # rust
+SCHOOL = style.CAT[0]     # green
+LAND2 = "#ECE6DE"
 HEAD, FOOT = 1.5, 0.6
-
-# Town maps: (slug, title, lat, lon, width km, height km, municipalities summarized)
-TOWNS = [
-    ("lajeado_estrela", "Lajeado, Estrela, Arroio do Meio and Cruzeiro do Sul", -29.455, -51.962, 15, 17,
-     ["Estrela", "Cruzeiro do Sul", "Lajeado", "Arroio do Meio"]),
-    ("encantado_mucum", "Encantado, Roca Sales and Muçum", -29.232, -51.872, 10, 17.5, ["Encantado", "Roca Sales", "Muçum"]),
-    ("santa_cruz", "Santa Cruz do Sul and Vera Cruz", -29.718, -52.462, 16, 11, ["Santa Cruz do Sul", "Vera Cruz"]),
-    ("rio_pardo", "Rio Pardo", -29.985, -52.375, 9, 8, ["Rio Pardo"]),
-    ("candelaria", "Candelária", -29.668, -52.79, 8, 7, ["Candelária"]),
-    ("marques_de_souza", "Marques de Souza and Travesseiro", -29.318, -52.08, 9, 8, ["Marques de Souza", "Travesseiro"]),
-    ("sinimbu", "Sinimbu", -29.537, -52.528, 5, 4.5, ["Sinimbu"]),
-]
+SOURCE = "Source: flood extent {flood}; IBGE, Census 2022 and CNEFE 2022; BrazilPop{buildings}. Own calculations."
 
 
-def _box(lat, lon, w_km, h_km):
-    c = gpd.GeoSeries([shapely.Point(lon, lat)], crs=4674).to_crs(CRS).iloc[0]
-    return (c.x - w_km * 500, c.y - h_km * 500, c.x + w_km * 500, c.y + h_km * 500)
+def _fmt(n):
+    return f"{int(round(n)):,}"
+
+
+def source(case):
+    flood = "Possantti et al. (2024)" if "Possantti" in case.flood_label else case.flood_label
+    return SOURCE.format(flood=flood, buildings="; Google Open Buildings v3" if case.buildings else "")
 
 
 def _legend(fig, handles, x, y, title=None, **kw):
@@ -45,168 +36,124 @@ def _legend(fig, handles, x, y, title=None, **kw):
     return leg
 
 
-def _fmt(n):
-    return f"{int(n):,}"
+def _stat_lines(s, has_buildings):
+    """'What the water reached' lines from the summary table."""
+    s = s.set_index("item")
+    rows = []
+    if "people" in s.index:
+        rows.append(("People", "people"))
+        rows.append(("Households", "households"))
+    rows += [("Private dwellings", "private_dwelling"), ("Health facilities", "health"), ("Schools", "school")]
+    if has_buildings:
+        rows.append(("Buildings", "buildings"))
+    out = []
+    for label, k in rows:
+        if k in s.index:
+            out.append(f"{label}\n{_fmt(s.loc[k, 'reached'])} · {s.loc[k, 'pct']:.1f}%")
+    return out
 
 
-def flooded_by_municipality(t, out, min_flooded=50):
-    """Flooded buildings per municipality, urban and rural, one panel per valley."""
-    d = t[t["flooded"] >= min_flooded]
-    valleys = ["Vale do Taquari", "Vale do Rio Pardo"]
-    sizes = [int((d["valley"] == v).sum()) for v in valleys]
-    W, H = 11, 2.6 + 0.3 * sum(sizes)
-    fig, axes = plt.subplots(2, 1, figsize=(W, H), sharex=True, gridspec_kw={"height_ratios": sizes})
-    fig.subplots_adjust(left=0.2, right=0.93, top=1 - (HEAD + 0.45) / H, bottom=(FOOT + 0.45) / H, hspace=0.25)
-    xmax = d["flooded"].max() * 1.12
-    for ax, valley in zip(axes, valleys):
-        s = d[d["valley"] == valley].sort_values("flooded")
-        y = np.arange(len(s))
-        ax.barh(y, s["flooded_urban"], color=URBAN, height=0.62, edgecolor="white", linewidth=1)
-        ax.barh(y, s["flooded_rural"], left=s["flooded_urban"], color=RURAL, height=0.62, edgecolor="white", linewidth=1)
-        for i, n in enumerate(s["flooded"]):
-            ax.text(n + xmax * 0.008, i, _fmt(n), va="center", fontsize=8, color=style.INK)
-        ax.set_yticks(y)
-        ax.set_yticklabels(s["municipality"], fontsize=8.5)
-        ax.tick_params(axis="y", length=0)
-        ax.spines["left"].set_visible(False)
-        ax.grid(axis="y", visible=False)
-        ax.set_xlim(0, xmax)
-        total = t.loc[t["valley"] == valley, "flooded"].sum()
-        ax.set_title(f"{valley}: {_fmt(total)} flooded buildings", loc="left", fontsize=10, fontweight="semibold",
-                     color=style.INK)
-    axes[-1].set_xlabel("Flooded buildings")
-    axes[-1].xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: _fmt(v)))
-    _legend(fig, [Patch(facecolor=URBAN, label="Urban census tracts"), Patch(facecolor=RURAL, label="Rural census tracts")],
-            0.035, 1 - (HEAD - 0.05) / H, ncol=2, columnspacing=1.6)
-    style.header(fig, "Buildings reached by the May 2024 flood",
-                 f"Open Buildings footprints inside the flood extent of 6 May 2024, by municipality "
-                 f"(at least {min_flooded} flooded buildings).")
-    style.footer(fig)
-    style.save(fig, out)
-
-
-def share_flooded(t, out, min_flooded=50):
-    """Share of buildings flooded, urban vs rural tracts (the paper's Quadros 1 and 2)."""
-    d = t[t["flooded"] >= min_flooded].sort_values("pct_urban")
-    W, H = 11, 2.4 + 0.3 * len(d)
-    fig, ax = plt.subplots(figsize=(W, H))
-    fig.subplots_adjust(left=0.27, right=0.95, top=1 - (HEAD + 0.4) / H, bottom=(FOOT + 0.45) / H)
-    y = np.arange(len(d))
-    for i, (_, r) in enumerate(d.iterrows()):
-        ax.plot([r["pct_rural"], r["pct_urban"]], [i, i], color=style.GREY, lw=2, zorder=1)
-    ax.scatter(d["pct_rural"], y, s=55, color=RURAL, edgecolor="white", linewidth=1.5, zorder=3)
-    ax.scatter(d["pct_urban"], y, s=55, color=URBAN, edgecolor="white", linewidth=1.5, zorder=3)
-    for i, v in enumerate(d["pct_urban"]):
-        if v >= 25:
-            ax.text(v + 1.4, i, f"{v:.0f}%", va="center", fontsize=8, color=style.INK)
-    ax.set_yticks(y)
-    ax.set_yticklabels([f"{m}  ·  {'Taquari' if v == 'Vale do Taquari' else 'Rio Pardo'}"
-                        for m, v in zip(d["municipality"], d["valley"])], fontsize=8.5)
-    ax.tick_params(axis="y", length=0)
-    ax.spines["left"].set_visible(False)
-    ax.grid(axis="y", visible=False)
-    ax.set_xlim(0, max(60, d["pct_urban"].max() + 8))
-    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0f}%"))
-    ax.set_xlabel("Share of buildings flooded")
-    _legend(fig, [Line2D([], [], marker="o", ls="", color=URBAN, markersize=7, label="Urban census tracts"),
-                  Line2D([], [], marker="o", ls="", color=RURAL, markersize=7, label="Rural census tracts")],
-            0.035, 1 - (HEAD - 0.05) / H, ncol=2, columnspacing=1.6)
-    style.header(fig, "In the small Taquari towns, half the urban buildings flooded",
-                 "Share of buildings inside the flood extent, in urban and rural census tracts (2010), by municipality.")
-    style.footer(fig)
-    style.save(fig, out)
-
-
-def map_region(b, mun, flood, rivers, out):
-    """Overview: the two valleys, the flood extent and where the town maps are."""
-    W, H = 10, 11.5
-    fig = plt.figure(figsize=(W, H))
-    ax = fig.add_axes([0.01, FOOT / H, 0.7, 1 - (HEAD + FOOT) / H])
-    region = mun.union_all()
-    for valley, color in zip(["Vale do Rio Pardo", "Vale do Taquari"], [style.LAND, "#ECE6DE"]):
-        mun[mun["valley"] == valley].plot(ax=ax, color=color, edgecolor="white", linewidth=0.6, zorder=0)
-    gpd.GeoSeries([region], crs=CRS).boundary.plot(ax=ax, color=style.INK, linewidth=0.8, zorder=4)
-    flood.clip(region).plot(ax=ax, color=FLOOD, linewidth=0, zorder=1)
-    rivers.clip(region).plot(ax=ax, color=RIVER, linewidth=0.8, zorder=2)
-    f = b[b["flooded"]]
-    ax.scatter(f["x"], f["y"], s=0.4, color=FLOODED, linewidth=0, zorder=3)
-    for i, (slug, title, lat, lon, w, h, _) in enumerate(TOWNS, 1):
-        x0, y0, x1, y1 = _box(lat, lon, w, h)
-        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor=style.INK, linewidth=0.9, zorder=5))
-        ax.text(x1 + 800, y1, str(i), fontsize=9, fontweight="semibold", color=style.INK, va="top",
-                path_effects=style.halo(), zorder=6)
+def map_case(case, mun, places, flood, cnefe, s, out, width=10.5):
+    """The study area, the flood extent and the addresses inside it, with the totals reached on the right.
+    `places`: polygons indexed by name, where the names in case.labels are written."""
     minx, miny, maxx, maxy = mun.total_bounds
-    style.map_axes(ax, (minx, miny, maxx, maxy), pad=2000)
-    style.scalebar(ax, km=20)
-    x0 = 0.73
-    _legend(fig, [Patch(facecolor=FLOOD, label="Flood extent, 6 May 2024"),
-                  Line2D([], [], marker="o", ls="", color=FLOODED, markersize=4, label="Flooded buildings"),
-                  Line2D([], [], color=RIVER, lw=1.5, label="Main rivers"),
-                  Patch(facecolor="#ECE6DE", label="Vale do Taquari"),
-                  Patch(facecolor=style.LAND, label="Vale do Rio Pardo")], x0, 1 - HEAD / H)
-    _legend(fig, [Line2D([], [], ls="", label=textwrap.fill(f"{i}  {t[1].replace(' and ', ', ')}", 30, subsequent_indent="   ")) for i, t in enumerate(TOWNS, 1)], x0, 1 - HEAD / H - 0.2,
-            "Town maps", handlelength=0, handletextpad=0, fontsize=8)
-    style.header(fig, "The May 2024 flood in the Rio Pardo and Taquari valleys",
-                 f"{_fmt(f.shape[0])} buildings inside the flood extent in the two valleys "
-                 f"({len(mun)} municipalities).")
-    style.footer(fig)
+    pad = 0.02 * max(maxx - minx, maxy - miny)
+    frac = 0.66
+    map_w = width * frac
+    map_h = map_w * (maxy - miny + 2 * pad) / (maxx - minx + 2 * pad)
+    H = map_h + HEAD + FOOT + 0.2
+    fig = plt.figure(figsize=(width, H))
+    ax = fig.add_axes([0.01, (FOOT + 0.2) / H, frac, map_h / H])
+    ax.set_anchor("N")
+    if case.group_label:
+        for g, color in zip(sorted(mun["group"].unique()), [style.LAND, LAND2]):
+            mun[mun["group"] == g].plot(ax=ax, color=color, edgecolor="white", linewidth=0.6, zorder=0)
+    else:
+        mun.plot(ax=ax, color=style.LAND, edgecolor="white", linewidth=0.6, zorder=0)
+    gpd.GeoSeries([mun.union_all()], crs=mun.crs).boundary.plot(ax=ax, color=style.INK, linewidth=0.7, zorder=4)
+    gpd.GeoSeries([flood], crs=mun.crs).plot(ax=ax, color=FLOOD, linewidth=0, zorder=1)
+    hit = cnefe[cnefe["reached"]]
+    dot = 0.5 if len(mun) > 5 else 0.6
+    ax.scatter(hit["x"], hit["y"], s=dot, color=REACHED, linewidth=0, zorder=2, rasterized=True)
+    h = hit[hit["cod_especie"] == 5]
+    e = hit[hit["cod_especie"] == 4]
+    ax.scatter(e["x"], e["y"], s=16, marker="^", color=SCHOOL, edgecolor="white", linewidth=0.5, zorder=5)
+    ax.scatter(h["x"], h["y"], s=18, marker="P", color=HEALTH, edgecolor="white", linewidth=0.5, zorder=6)
+    for name in [n for n in case.labels if n in places.index]:
+        p = places.loc[name].geometry.representative_point()
+        ax.text(p.x, p.y, name, fontsize=8.5, fontweight="semibold", color=style.INK, ha="center", va="center",
+                path_effects=style.halo(2.5), zorder=7)
+    style.map_axes(ax, (minx, miny, maxx, maxy), pad=pad)
+    km = 20 if (maxx - minx) > 60_000 else 5
+    style.scalebar(ax, km=km, loc=(0.05, 0.03))
+    x0 = 0.04 + frac
+    handles = [Patch(facecolor=FLOOD, label="Flood extent"),
+               Line2D([], [], marker="o", ls="", color=REACHED, markersize=3.5, label="Addresses reached"),
+               Line2D([], [], marker="P", ls="", color=HEALTH, markeredgecolor="white", markersize=8,
+                      label="Health facilities\nreached"),
+               Line2D([], [], marker="^", ls="", color=SCHOOL, markeredgecolor="white", markersize=7,
+                      label="Schools reached")]
+    if case.group_label:
+        handles += [Patch(facecolor=c, label=g) for g, c in zip(sorted(mun["group"].unique()), [style.LAND, LAND2])]
+    leg = _legend(fig, handles, x0, 1 - HEAD / H)
+    fig.canvas.draw()
+    y = leg.get_window_extent().transformed(fig.transFigure.inverted()).y0 - 0.35 / H
+    stats = [Line2D([], [], ls="", label=t) for t in _stat_lines(s, case.buildings is not None)]
+    _legend(fig, stats, x0, y, "Reached · share of the area", handlelength=0, handletextpad=0, fontsize=8.5,
+            labelspacing=0.9)
+    style.header(fig, f"What {case.event} reached in {case.the}{case.title}",
+                 f"Census addresses (CNEFE 2022) inside the flood extent{case.observed}.")
+    style.footer(fig, source(case))
     style.save(fig, out)
 
 
-def map_town(spec, b, t, flood, water, rivers, roads, mun, out):
-    """Town map: flood extent, buildings and flooded buildings."""
-    slug, title, lat, lon, w, h, names = spec
-    x0, y0, x1, y1 = _box(lat, lon, w, h)
-    aspect = w / h
-    W = 11
-    map_h = (W * 0.72) / aspect
-    H = map_h + HEAD + FOOT + 0.2
-    fig = plt.figure(figsize=(W, H))
-    ax = fig.add_axes([0.01, FOOT / H, 0.72, map_h / H])
-    view = shapely.box(x0, y0, x1, y1)
-    flood.clip(view).plot(ax=ax, color=FLOOD, linewidth=0, zorder=1)
-    if water is not None:
-        water.clip(view).plot(ax=ax, color=style.WATER, linewidth=0, zorder=2)
-    rivers.clip(view).plot(ax=ax, color=RIVER, linewidth=1.2, zorder=2)
-    mun.boundary.clip(view).plot(ax=ax, color=style.MUTED, linewidth=0.6, linestyle=(0, (4, 3)), zorder=3)
-    inside = b[(b["x"] > x0) & (b["x"] < x1) & (b["y"] > y0) & (b["y"] < y1)]
-    inside[~inside["flooded"]].plot(ax=ax, color=DRY, linewidth=0, zorder=4)
-    inside[inside["flooded"]].plot(ax=ax, color=FLOODED, linewidth=0, zorder=5)
-    r = roads.clip(view)
-    r.plot(ax=ax, color=style.INK, linewidth=1.1, zorder=6)
-    for name, g in r.dissolve("RODOVIA").iterrows():
-        if g.geometry.length > 1500:
-            p = g.geometry.interpolate(0.5, normalized=True)
-            ax.text(p.x, p.y, name, fontsize=7.5, fontweight="semibold", color=style.INK, ha="center", va="center",
-                    path_effects=style.halo(2.5), zorder=7)
-    for _, m in mun[mun["municipality"].isin(names)].iterrows():
-        sub = inside[(inside["cd_mun"] == m["cd_mun"])]
-        if len(sub):
-            cx, cy = sub["x"].median(), sub["y"].median()
-            ax.text(cx, cy, m["municipality"], fontsize=10, fontweight="semibold", color=style.INK, ha="center",
-                    va="center", path_effects=style.halo(3), zorder=8)
-    ax.set_xlim(x0, x1)
-    ax.set_ylim(y0, y1)
-    ax.set_aspect("equal")
-    ax.set_xlabel("")
-    ax.set_ylabel("")
-    ax.set_xticks([])
-    ax.set_yticks([])
-    for s in ax.spines.values():
-        s.set_visible(True)
-        s.set_color(style.GREY)
-    style.scalebar(ax, km=1 if w <= 9 else 2, loc=(0.04, 0.04))
-    lx, ly = 0.75, 1 - HEAD / H
-    _legend(fig, [Patch(facecolor=FLOOD, label="Flood extent,\n6 May 2024"), Patch(facecolor=FLOODED, label="Flooded buildings"),
-                  Patch(facecolor=DRY, label="Other buildings"), Patch(facecolor=style.WATER, label="Rivers"),
-                  Line2D([], [], color=style.INK, lw=1.2, label="State highways"),
-                  Line2D([], [], color=style.MUTED, lw=0.8, ls=(0, (4, 3)), label="Municipal limits")], lx, ly)
-    rows = t.set_index("municipality").loc[[n for n in names if n in set(t["municipality"])]]
-    stats = [Line2D([], [], ls="", label=f"{m}\n{_fmt(r['flooded'])} buildings · {r['pct_urban']:.0f}% urban")
-             for m, r in rows.iterrows()]
-    _legend(fig, stats, lx, ly - 2.45 / H, "Flooded buildings", handlelength=0, handletextpad=0, fontsize=8,
-            labelspacing=0.9)
-    style.header(fig, title, "Flood extent of 6 May 2024 and the buildings it reached. The figures on the right count\n"
-                             "flooded buildings in the whole municipality and the share of its urban buildings flooded.")
-    style.footer(fig)
+def chart_case(case, table, s, out, top=12, width=11):
+    """Left: people reached by municipality (or neighborhood), with the share of its residents. Right: the share of
+    each kind of address reached, with the count."""
+    unit = "municipality" if table["cd_mun"].nunique() > 1 else "neighborhood"
+    value = "people_reached" if "people_reached" in table else "private_dwelling_reached"
+    base = value[:-8]
+    d = table[table[value] > 0].nlargest(top, value).sort_values(value)
+    kinds = s[s["item"].isin(KIND_LABEL)].copy()
+    kinds = kinds[kinds["total"] > 0].sort_values("pct")
+    n = max(len(d), len(kinds))
+    H = HEAD + FOOT + 0.75 + 0.27 * n
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(width, H), gridspec_kw={"width_ratios": [1, 1], "wspace": 0.85})
+    fig.subplots_adjust(left=0.17, right=0.92, top=1 - (HEAD + 0.25) / H, bottom=(FOOT + 0.5) / H)
+    y = np.arange(len(d)) + (n - len(d))
+    a1.barh(y, d[value], color=REACHED, height=0.62)
+    xmax = d[value].max() * 1.45
+    for i, v, p in zip(y, d[value], d[f"pct_{base}"]):
+        a1.text(v + xmax * 0.01, i, f"{_fmt(v)} · {p:.0f}%", va="center", fontsize=7.5, color=style.INK)
+    a1.set_yticks(y)
+    a1.set_yticklabels(d[unit], fontsize=8)
+    a1.set_xlim(0, xmax)
+    a1.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: _fmt(v)))
+    what = "People" if base == "people" else "Private dwellings"
+    a1.set_title(f"{what} reached, by {unit}\n(share of its total)", loc="left", fontsize=9.5,
+                 fontweight="semibold", color=style.INK)
+    y2 = np.arange(len(kinds)) + (n - len(kinds))   # top-aligned with the left panel
+    a2.barh(y2, kinds["pct"], color=style.CAT[1], height=0.62)
+    xmax2 = max(5, kinds["pct"].max() * 1.6)
+    for i, p, r in zip(y2, kinds["pct"], kinds["reached"]):
+        a2.text(p + xmax2 * 0.01, i, f"{p:.1f}% · {_fmt(r)}", va="center", fontsize=7.5, color=style.INK)
+    a2.set_yticks(y2)
+    a2.set_yticklabels([KIND_LABEL[k] for k in kinds["item"]], fontsize=8)
+    a2.set_xlim(0, xmax2)
+    a2.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0f}%"))
+    a2.set_title("Addresses reached, by kind\n(share of each kind · count)", loc="left", fontsize=9.5,
+                 fontweight="semibold", color=style.INK)
+    for a in (a1, a2):
+        a.xaxis.set_major_locator(MaxNLocator(4, steps=[1, 2, 2.5, 5, 10], integer=True))
+        a.tick_params(axis="y", length=0)
+        a.spines["left"].set_visible(False)
+        a.grid(axis="y", visible=False)
+        a.set_ylim(-0.6, n - 0.4)
+    tot = s.set_index("item")
+    lead = (f"{_fmt(tot.loc['people', 'reached'])} people" if "people" in tot.index
+            else f"{_fmt(tot.loc['private_dwelling', 'reached'])} dwellings")
+    style.header(fig, f"{case.title}: who and what the water reached",
+                 f"{lead} lived at addresses inside the flood extent{case.observed}"
+                 f" ({tot.loc[base, 'pct']:.1f}% of the area's total).")
+    style.footer(fig, source(case))
     style.save(fig, out)

@@ -1,67 +1,110 @@
-"""Load the flood extent, the buildings and the context layers."""
+"""Inputs of the general pipeline: the flood extent, the 2022 census tracts, the CNEFE 2022 addresses, the population
+points and, where a case has them, building footprints. Everything is read once per case and cached in
+outputs_dir/cache (the CNEFE once per state)."""
 import geopandas as gpd
+import numpy as np
 import pandas as pd
+import pyarrow.dataset as ds
+import pyogrio
 import shapely
+from pyproj import Transformer
 
-from .config import BUILDINGS, COREDES, CRS, FLOOD, MUNICIPALITIES, RIVERS, ROADS, TRACTS, VALLEYS, WATER
+from .config import CNEFE_2022, POINTS, TRACTS_2022, UF, utm_crs
 
-
-def load_flood(pdir):
-    """Flood extent observed on 6 May 2024 (one polygon for the Guaíba hydrographic region)."""
-    f = gpd.read_file(pdir / FLOOD).to_crs(CRS)
-    f["geometry"] = f.geometry.force_2d().make_valid()
-    return f[["geometry"]]
+TRACTS_CRS = 5880  # the national tract file is in SIRGAS 2000 / Brazil Polyconic
 
 
-def load_municipalities(pdir, sources_dir):
-    """Municipalities of the Rio Pardo and Taquari valleys (COREDE regions), with their valley."""
-    m = gpd.read_file(pdir / MUNICIPALITIES).to_crs(CRS)
-    m = m.rename(columns={"CD_MUN": "cd_mun", "NM_MUN": "municipality"})
-    coredes = pd.read_excel(sources_dir / COREDES, dtype={"geocod": str})
-    m = m.merge(coredes[["geocod", "corede"]], left_on="cd_mun", right_on="geocod", how="left")
-    m = m[m["corede"].isin(VALLEYS)].rename(columns={"corede": "valley"})
-    return m[["cd_mun", "municipality", "valley", "geometry"]].reset_index(drop=True)
+def load_flood(case):
+    """The flood extent as one valid polygon, in the SIRGAS 2000 / UTM zone of its centre. Returns (geometry, crs)."""
+    f = gpd.read_file(case.flood, layer=case.layer)
+    if f.crs is None:
+        raise SystemExit(f"{case.flood} has no coordinate reference system")
+    lon, lat = f.to_crs(4674).union_all().centroid.coords[0]
+    crs = utm_crs(lon, lat)
+    geom = shapely.force_2d(f.to_crs(crs).geometry.make_valid()).union_all()
+    return geom, crs
 
 
-def load_buildings(sources_dir, pdir, flood, cache):
-    """Open Buildings footprints with municipality, census tract (2010), urban/rural and a `flooded` flag.
-
-    A building counts as flooded when its footprint touches the flood extent, as in the 2024 analysis
-    (`flooded_centroid` keeps the stricter test: centroid inside the extent). It takes the
-    urban/rural situation of the 2010 census tract that contains its centroid. The source shapefile
-    is large, so the result is cached as GeoParquet in outputs_dir/cache.
-    """
+def load_tracts(paths, case, flood, crs):
+    """2022 census tracts of the case's municipalities (or of every municipality the flood touches), with
+    municipality, neighborhood and situation (urban / rural)."""
+    cache = paths.cache / f"{case.slug}_tracts.parquet"
     if cache.exists():
         return gpd.read_parquet(cache)
-    b = gpd.read_file(sources_dir / BUILDINGS, columns=["area_in_me", "confidence"]).to_crs(CRS)
-    b = b.rename(columns={"area_in_me": "area_m2"})
+    src = paths.sources / TRACTS_2022
+    cols = ["cd_setor", "situacao", "cd_mun", "nm_mun", "nm_bairro"]
+    if case.municipalities:
+        codes = list(case.municipalities)
+    else:
+        bbox = tuple(gpd.GeoSeries([flood], crs=crs).to_crs(TRACTS_CRS).total_bounds)
+        near = pyogrio.read_dataframe(src, columns=["cd_mun"], bbox=bbox).to_crs(crs)
+        codes = sorted(near.loc[near.intersects(flood), "cd_mun"].dropna().unique())
+    where = "cd_mun IN (" + ", ".join(f"'{c}'" for c in codes) + ")"
+    t = pyogrio.read_dataframe(src, columns=cols, where=where).to_crs(crs)
+    t = t.rename(columns={"nm_mun": "municipality", "nm_bairro": "neighborhood"})
+    t["urban"] = t["situacao"].eq("Urbana")
+    t["group"] = t["cd_mun"].map(case.municipalities) if case.municipalities else t["municipality"]
+    t = t.drop(columns="situacao")
+    t["geometry"] = t.geometry.make_valid()
+    t.to_parquet(cache)
+    return t
+
+
+def _num(s):
+    return pd.to_numeric(s.astype(str).str.replace(",", ".", regex=False), errors="coerce")
+
+
+def load_cnefe(paths, uf, codes):
+    """CNEFE 2022 addresses of the municipalities `codes` in state `uf`: tract, kind (cod_especie) and lon/lat.
+    The state's CSV is read once and cached with only these columns."""
+    cache = paths.cache / f"cnefe_{uf}.parquet"
+    if not cache.exists():
+        cols = ["cod_municipio", "cod_setor", "cod_especie", "latitude", "longitude"]
+        path = paths.sources / CNEFE_2022.format(uf=uf, sigla=UF[uf].lower())
+        parts = []
+        for chunk in pd.read_csv(path, sep=";", dtype=str, usecols=cols, chunksize=500_000, encoding="utf-8"):
+            chunk["lat"], chunk["lon"] = _num(chunk.pop("latitude")), _num(chunk.pop("longitude"))
+            chunk["cod_setor"] = chunk["cod_setor"].str[:15]   # CNEFE codes end with a letter (P: final tract code)
+            chunk["cod_especie"] = chunk["cod_especie"].astype("int8")
+            parts.append(chunk)
+        pd.concat(parts, ignore_index=True).to_parquet(cache)
+    c = pd.read_parquet(cache, filters=[("cod_municipio", "in", list(codes))])
+    return c.drop(columns="cod_municipio").rename(columns={"cod_setor": "cd_setor"})
+
+
+def load_points(paths, uf, codes, bbox):
+    """Population points (census population of each tract placed on its addresses) of the municipalities `codes`
+    inside bbox (lon/lat): lon, lat, people (w_pes), households (w_dom), tract (zona). None without population_dir."""
+    if paths.population is None:
+        return None
+    xmin, ymin, xmax, ymax = bbox
+    f = ds.field
+    t = ds.dataset(paths.population / POINTS.format(uf=uf)).to_table(
+        columns=["lon", "lat", "w_pes", "w_dom", "zona"],
+        filter=(f("lon") >= xmin) & (f("lon") <= xmax) & (f("lat") >= ymin) & (f("lat") <= ymax))
+    p = t.to_pandas()
+    p = p[p["zona"].str[:7].isin(set(codes))]
+    return p.rename(columns={"w_pes": "people", "w_dom": "households", "zona": "cd_setor"}).reset_index(drop=True)
+
+
+def load_buildings(case, crs, cache):
+    """Building footprints of the case: area, centroid (x, y) and geometry, in the case's CRS."""
+    if case.buildings is None:
+        return None
+    if cache.exists():
+        return gpd.read_parquet(cache)
+    info = pyogrio.read_info(case.buildings)
+    cols = [c for c in ("area_in_me", "area_in_meters", "confidence") if c in list(info["fields"])]
+    b = gpd.read_file(case.buildings, columns=cols).to_crs(crs)
+    b = b.rename(columns={"area_in_me": "area_m2", "area_in_meters": "area_m2"})
     c = b.geometry.centroid
     b["x"], b["y"] = c.x, c.y
-    area = flood.union_all()
-    shapely.prepare(area)
-    b["flooded"] = shapely.intersects(area, b.geometry.values)
-    b["flooded_centroid"] = shapely.contains_xy(area, b["x"].values, b["y"].values)
-    tracts = gpd.read_file(pdir / TRACTS, columns=["CD_GEOCODI", "TIPO", "CD_GEOCODM"]).to_crs(CRS)
-    pts = gpd.GeoDataFrame(geometry=gpd.points_from_xy(b["x"], b["y"]), crs=CRS, index=b.index)
-    j = gpd.sjoin(pts, tracts, how="left", predicate="within")
-    j = j[~j.index.duplicated()]
-    b["tract_2010"] = j["CD_GEOCODI"]
-    b["cd_mun"] = j["CD_GEOCODM"]
-    b["urban"] = j["TIPO"].eq("URBANO")
     b.to_parquet(cache)
     return b
 
 
-def load_rivers(pdir):
-    r = gpd.read_file(pdir / RIVERS).to_crs(CRS)
-    return r[["nome", "geometry"]]
-
-
-def load_water(pdir, bounds):
-    """IBGE water bodies (rivers wider than a line) inside bounds; the file is already in SIRGAS 2000 / UTM 22S."""
-    return gpd.read_file(pdir / WATER, bbox=tuple(bounds)).to_crs(CRS)[["geometry"]]
-
-
-def load_roads(pdir):
-    r = gpd.read_file(pdir / ROADS).to_crs(CRS)
-    return r[["RODOVIA", "geometry"]]
+def to_xy(lon, lat, crs):
+    """lon/lat (SIRGAS 2000) to the case's projected CRS."""
+    tr = Transformer.from_crs(4674, crs, always_xy=True)
+    x, y = tr.transform(np.asarray(lon), np.asarray(lat))
+    return x, y

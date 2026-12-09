@@ -3,7 +3,7 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import box
 
-from floods import metrics
+from floods import detoni2025 as metrics
 
 
 def _data():
