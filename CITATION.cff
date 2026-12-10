@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the publication below."
+title: "floods-br: who and what a flood reached"
+authors:
+  - family-names: Faccin
+    given-names: Carolina
+repository-code: "https://github.com/carolinafaccin/floods-br"
+license: GPL-3.0
+preferred-citation:
+  type: article
+  title: "Extreme weather events and their socio-spatial impacts on small cities in Rio Grande do Sul, Brazil"
+  authors:
+    - family-names: Detoni
+      given-names: L. P.
+    - family-names: Faccin
+      given-names: Carolina
+    - family-names: Silveira
+      given-names: R. L. L.
+    - family-names: Rorato
+    - family-names: Machado
+  journal: "Revista Brasileira de Gestão e Desenvolvimento Regional"
+  year: 2025
+  url: "https://www.rbgdr.net/revista/index.php/rbgdr/article/view/8020"
