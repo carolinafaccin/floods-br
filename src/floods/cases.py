@@ -21,6 +21,8 @@ ADA = "analise_ada_inundacao_20240506"                                # area dir
 SINOS_8MAY = "rhguaiba-sinosgravatai_sentinel2_agua_obs_08052024_validada"
 POA_530CM = "poa_inundacao_2024_530cm"                                # Porto Alegre at the peak level
 HECRAS_550CM = "rhguaiba_hecras_inundacao_simulada_550cm"             # hydrodynamic simulation
+# Hydrographic regions of Rio Grande do Sul (SEMA-RS, IEDE-RS), as downloaded; the Guaíba region is drawn on its maps
+REGIONS_RS = "sema_rs/regioes_hidrograficas/t0/limite_regioes_hidrograficas.geojson"
 CAI = ["Vale do Caí"]
 CENTRAL = ["Central", "Jacui Centro"]   # COREDE regions around Santa Maria and Cachoeira do Sul
 
@@ -40,6 +42,9 @@ class Case:
     the: str = ""                  # "the " before the title in a sentence ("in the Rio Pardo and Taquari valleys")
     event: str = "the flood"       # how the figures name the flood
     observed: str = ""             # when the extent was observed, for the figures (" observed on 6 May 2024")
+    basin: Path = None             # polygons of a wider area outlined on the map (e.g. the hydrographic region)
+    basin_name: str = None         # its feature to draw (value of the `regiao` column); None: all of them
+    basin_label: str = None        # legend entry of the outline
 
 
 def registry(paths):
@@ -47,6 +52,7 @@ def registry(paths):
     pdir = detoni2025.project_dir(src)
     guaiba = pdir / detoni2025.FLOOD
     db = src / DB_2024
+    basin = src / REGIONS_RS
     return {
         "valleys": Case(
             slug="valleys", title="Rio Pardo and Taquari valleys", the="the ",
@@ -59,18 +65,18 @@ def registry(paths):
             flood=guaiba, flood_label=GUAIBA_2024, event=MAY_2024, observed=OBSERVED,
             municipalities={"4314902": "Porto Alegre"},
             labels=["Sarandi", "Humaitá", "Centro Histórico", "Menino-Deus", "Arquipélago", "Cristal", "Lami"]),
-        "guaiba_region": region("guaiba_region", guaiba, None, GUAIBA_2024, OBSERVED),
+        "guaiba_region": region("guaiba_region", guaiba, None, GUAIBA_2024, OBSERVED, basin),
         "guaiba_ada": region("guaiba_ada", db, ADA, "Possantti et al. (2024), directly affected on 6 and 8 May 2024",
-                             " mapped as directly affected on 6 and 8 May 2024"),
+                             " mapped as directly affected on 6 and 8 May 2024", basin),
         "guaiba_planet": region("guaiba_planet", db, PLANET_6MAY, "Possantti et al. (2024), Planet and SkySat",
-                                " mapped from Planet and SkySat images of 6 May 2024"),
+                                " mapped from Planet and SkySat images of 6 May 2024", basin),
         "guaiba_sentinel": region("guaiba_sentinel", db, SENTINEL_6MAY, "Possantti et al. (2024), Sentinel-2",
-                                  " seen by Sentinel-2 on 6 May 2024"),
+                                  " seen by Sentinel-2 on 6 May 2024", basin),
         "guaiba_simulated": Case(
             slug="guaiba_simulated", title="Guaíba hydrographic region", the="the ",
             flood=db, layer=HECRAS_550CM, flood_label="Possantti et al. (2024), HEC-RAS simulation for 5.50 m",
             event="the simulated flood", observed=" simulated with HEC-RAS for 5.50 m at the Mauá pier",
-            labels=GUAIBA_LABELS),
+            labels=GUAIBA_LABELS, **guaiba_basin(basin)),
         "sinos_gravatai": Case(
             slug="sinos_gravatai", title="Sinos and Gravataí valleys", the="the ",
             flood=db, layer=SINOS_8MAY, flood_label="Possantti et al. (2024), observed on 8 May 2024",
@@ -101,10 +107,16 @@ GUAIBA_LABELS = [("Porto Alegre", 10, -12), "Canoas", "São Leopoldo", ("Eldorad
                  "Santa Cruz do Sul", "Cachoeira do Sul", "Santa Maria", ("Montenegro", -5, 8), "Rio Pardo"]
 
 
-def region(slug, flood, layer, label, observed):
-    """One of Possantti et al.'s extents over every municipality of the Guaíba hydrographic region it touches."""
+def guaiba_basin(regions):
+    """Case fields that outline the whole Guaíba hydrographic region on the map."""
+    return dict(basin=regions, basin_name="Guaíba", basin_label="Guaíba hydrographic region")
+
+
+def region(slug, flood, layer, label, observed, regions):
+    """One of Possantti et al.'s extents over every municipality of the Guaíba hydrographic region it touches, with
+    the outline of the whole region."""
     return Case(slug=slug, title="Guaíba hydrographic region", the="the ", flood=flood, layer=layer,
-                flood_label=label, event=MAY_2024, observed=observed, labels=GUAIBA_LABELS)
+                flood_label=label, event=MAY_2024, observed=observed, labels=GUAIBA_LABELS, **guaiba_basin(regions))
 
 
 def corede_codes(sources_dir, coredes):

@@ -14,6 +14,8 @@ REACHED = style.ORANGE
 HEALTH = style.CAT[1]     # rust
 SCHOOL = style.CAT[0]     # green
 LAND2 = "#ECE6DE"
+BASIN = style.SAGE_DARK
+BASIN_FILL = "#FAF8F5"   # the rest of the wider area, lighter than the municipalities
 HEAD, FOOT = 1.5, 0.6
 MIN_MAP_H = 4.6   # inches
 SOURCE = "Source: flood extent {flood}; IBGE, Census 2022 and CNEFE 2022; BrazilPop{buildings}. Own calculations."
@@ -23,9 +25,13 @@ def _fmt(n):
     return f"{int(round(n)):,}"
 
 
-def source(case):
+def source(case, basin=False):
+    """The source line; `basin`: the map outlines the hydrographic region."""
     flood = "Possantti et al. (2024)" if "Possantti" in case.flood_label else case.flood_label
-    return SOURCE.format(flood=flood, buildings="; Google Open Buildings v3" if case.buildings else "")
+    extra = "; Google Open Buildings v3" if case.buildings else ""
+    if basin:
+        extra += "; SEMA-RS, hydrographic regions"
+    return SOURCE.format(flood=flood, buildings=extra)
 
 
 def _legend(fig, handles, x, y, title=None, **kw):
@@ -64,10 +70,14 @@ def _stat_lines(s, has_buildings):
     return out
 
 
-def map_case(case, mun, places, flood, cnefe, s, out, width=10.5):
+def map_case(case, mun, places, flood, cnefe, s, out, width=10.5, basin=None):
     """The study area, the flood extent and the addresses inside it, with the totals reached on the right.
-    `places`: polygons indexed by name, where the names in case.labels are written."""
+    `places`: polygons indexed by name, where the names in case.labels are written. `basin`: a wider area (polygon
+    in the same CRS) outlined around the study area; the map then covers both."""
     minx, miny, maxx, maxy = mun.total_bounds
+    if basin is not None:
+        bx0, by0, bx1, by1 = basin.bounds
+        minx, miny, maxx, maxy = min(minx, bx0), min(miny, by0), max(maxx, bx1), max(maxy, by1)
     pad = 0.02 * max(maxx - minx, maxy - miny)
     frac = 0.66
     map_w = width * frac
@@ -82,6 +92,10 @@ def map_case(case, mun, places, flood, cnefe, s, out, width=10.5):
             mun[mun["group"] == g].plot(ax=ax, color=color, edgecolor="white", linewidth=0.6, zorder=0)
     else:
         mun.plot(ax=ax, color=style.LAND, edgecolor="white", linewidth=0.6, zorder=0)
+    if basin is not None:
+        b = gpd.GeoSeries([basin], crs=mun.crs)
+        b.plot(ax=ax, color=BASIN_FILL, linewidth=0, zorder=-1)
+        b.boundary.plot(ax=ax, color=BASIN, linewidth=1.1, zorder=3)
     gpd.GeoSeries([mun.union_all()], crs=mun.crs).boundary.plot(ax=ax, color=style.INK, linewidth=0.7, zorder=4)
     gpd.GeoSeries([flood], crs=mun.crs).plot(ax=ax, color=FLOOD, linewidth=0, zorder=1)
     hit = cnefe[cnefe["reached"]]
@@ -107,6 +121,10 @@ def map_case(case, mun, places, flood, cnefe, s, out, width=10.5):
                       label="Health facilities\nreached"),
                Line2D([], [], marker="^", ls="", color=SCHOOL, markeredgecolor="white", markersize=7,
                       label="Schools reached")]
+    if basin is not None:
+        handles += [Patch(facecolor=style.LAND, edgecolor=style.INK, linewidth=0.7,
+                          label="Municipalities the\nflood reached"),
+                    Line2D([], [], color=BASIN, linewidth=1.1, label=case.basin_label or "Wider area")]
     if case.group_label:
         groups = sorted(mun["group"].unique())
         handles += [Patch(facecolor=c, label=g) for g, c in zip(groups, [style.LAND, LAND2] * len(groups))]
@@ -118,7 +136,7 @@ def map_case(case, mun, places, flood, cnefe, s, out, width=10.5):
             labelspacing=0.9)
     style.header(fig, f"What {case.event} reached in {case.the}{case.title}",
                  f"Census addresses (CNEFE 2022) inside the flood extent{case.observed}.")
-    style.footer(fig, source(case))
+    style.footer(fig, source(case, basin=basin is not None))
     style.save(fig, out)
 
 

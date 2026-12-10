@@ -22,7 +22,7 @@ The flood extents of May 2024 published by Possantti et al. (2024) for the Guaí
 
 ## Figures
 
-![Map of the 114 municipalities of the Guaíba hydrographic region touched by the flood extent of 6 May 2024, from Santa Maria in the west to Porto Alegre in the east, with the water along the Jacuí, Vacacaí, Pardo, Taquari, Caí and Sinos rivers and the addresses reached in orange, densest in Canoas, Porto Alegre and São Leopoldo; on the right, 551,748 people, 217,422 households, 251,477 private dwellings, 613 health facilities and 541 schools reached](docs/img/guaiba_region_map.png)
+![Map of the whole Guaíba hydrographic region, outlined, and the 114 municipalities touched by the flood extent of 6 May 2024, from Santa Maria in the west to Porto Alegre in the east, with the water along the Jacuí, Vacacaí, Pardo, Taquari, Caí and Sinos rivers and the addresses reached in orange, densest in Canoas, Porto Alegre and São Leopoldo; on the right, 551,748 people, 217,422 households, 251,477 private dwellings, 613 health facilities and 541 schools reached](docs/img/guaiba_region_map.png)
 
 ![Two bar charts for the Guaíba hydrographic region: people reached by municipality, led by Canoas (148,896, 43%), Porto Alegre, São Leopoldo and Eldorado do Sul (81%); and the share of each kind of address reached, between 8% and 12% except farms (3%)](docs/img/guaiba_region_reached.png)
 
@@ -73,7 +73,7 @@ A case is a flood extent and a study area. `--flood` runs any extent (with `--la
 
 | Key | Purpose |
 |---|---|
-| `sources_dir` | Shared raw-data catalog. Reads the IBGE 2022 census tracts (`ibge/censo/2022/setores_censitarios/t1/br_setores.gpkg`) and the CNEFE 2022 of each state (`ibge/censo/2022/cnefe/t0/<code>_<uf>.csv`); for the paper, the layers of the 2024 GIS project (flood extent, 2010 census tracts, rivers, highways), the footprints in `google/open_buildings/vales_rs_2024/t1/` and the COREDE list in `spgg_rs/coredes/t1/` |
+| `sources_dir` | Shared raw-data catalog. Reads the IBGE 2022 census tracts (`ibge/censo/2022/setores_censitarios/t1/br_setores.gpkg`) and the CNEFE 2022 of each state (`ibge/censo/2022/cnefe/t0/<code>_<uf>.csv`); for the paper, the layers of the 2024 GIS project (flood extent, 2010 census tracts, rivers, highways), the footprints in `google/open_buildings/vales_rs_2024/t1/` and the COREDE list in `spgg_rs/coredes/t1/`; for the outline of the Guaíba hydrographic region on the regional maps, the hydrographic regions of SEMA-RS in `sema_rs/regioes_hidrograficas/t0/` |
 | `outputs_dir` | This project's outputs: one folder per case and `detoni2025/`, each with `tables/` and `figures/`, and `cache/` |
 | `population_dir` | Population points, one folder per census year: `2022/pontos_uf=<IBGE state code>.parquet` with `lon`, `lat` (SIRGAS 2000), `w_pes` (residents), `w_dom` (occupied private dwellings) and `zona` (census tract). Optional: without it, the tables leave out people and households |
 
@@ -267,7 +267,7 @@ tests/                   synthetic unit tests + validation against the paper
 
 Paper: Detoni, Faccin, Silveira, Rorato & Machado (2025). *Extreme weather events and their socio-spatial impacts on small cities in Rio Grande do Sul, Brazil.* Revista Brasileira de Gestão e Desenvolvimento Regional, 21(1).
 
-Data: flood extents by Possantti et al. (2024), *Banco de dados das cheias na Região Hidrográfica do Lago Guaíba em Maio de 2024*, [doi:10.5281/zenodo.11164049](https://doi.org/10.5281/zenodo.11164049) (v0.4 for the extent of the 2024 analysis, v1.4 for the others; CC BY 4.0); [IBGE](https://www.ibge.gov.br/), 2010 and 2022 censuses and the national address register (CNEFE); BrazilPop (Possantti & Faccin, 2026), [doi:10.5281/zenodo.22918300](https://doi.org/10.5281/zenodo.22918300); [Google Open Buildings](https://sites.research.google/open-buildings/) (CC BY 4.0); DAER-RS; SPGG-RS. Figures use the Source Code Pro typeface (SIL Open Font License).
+Data: flood extents by Possantti et al. (2024), *Banco de dados das cheias na Região Hidrográfica do Lago Guaíba em Maio de 2024*, [doi:10.5281/zenodo.11164049](https://doi.org/10.5281/zenodo.11164049) (v0.4 for the extent of the 2024 analysis, v1.4 for the others; CC BY 4.0); [IBGE](https://www.ibge.gov.br/), 2010 and 2022 censuses and the national address register (CNEFE); BrazilPop (Possantti & Faccin, 2026), [doi:10.5281/zenodo.22918300](https://doi.org/10.5281/zenodo.22918300); [Google Open Buildings](https://sites.research.google/open-buildings/) (CC BY 4.0); DAER-RS; SPGG-RS; hydrographic regions of Rio Grande do Sul by SEMA-RS, published on IEDE-RS ([`DRH/limite_regioes_hidrograficas`](https://iede.rs.gov.br/server/rest/services/DRH/limite_regioes_hidrograficas/FeatureServer), CC BY-NC 4.0). Figures use the Source Code Pro typeface (SIL Open Font License).
 
 ## License
 

@@ -89,7 +89,8 @@ def run_figures(d, out):
     else:
         places = d["mun"].set_index("municipality")
         table = reach.aggregate(t, ["cd_mun", "municipality"])
-    figures.map_case(case, d["mun"], places, d["flood"], d["cnefe"], s, f / "map.png")
+    basin = data.load_basin(case, d["mun"].crs)
+    figures.map_case(case, d["mun"], places, d["flood"], d["cnefe"], s, f / "map.png", basin=basin)
     figures.chart_case(case, table, s, f / "reached.png")
     print(f"  figures written to {f}")
 

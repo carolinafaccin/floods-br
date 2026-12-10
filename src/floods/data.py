@@ -25,6 +25,19 @@ def load_flood(case):
     return geom, crs
 
 
+def load_basin(case, crs, tolerance=100):
+    """The outline drawn around the study area (case.basin), as one polygon in the case's CRS, simplified to
+    `tolerance` metres for the map; None when the case has none."""
+    if case.basin is None:
+        return None
+    b = gpd.read_file(case.basin)
+    if case.basin_name is not None:
+        b = b[b["regiao"] == case.basin_name]
+        if b.empty:
+            raise SystemExit(f"{case.basin} has no feature named {case.basin_name!r}")
+    return b.to_crs(crs).geometry.make_valid().union_all().simplify(tolerance)
+
+
 def load_tracts(paths, case, flood, crs):
     """2022 census tracts of the case's municipalities (or of every municipality the flood touches), with
     municipality, neighborhood and situation (urban / rural)."""
