@@ -87,17 +87,17 @@ def load_cnefe(paths, uf, codes):
 
 def load_points(paths, uf, codes, bbox):
     """Population points (census population of each tract placed on its addresses) of the municipalities `codes`
-    inside bbox (lon/lat): lon, lat, people (w_pes), households (w_dom), tract (zona). None without population_dir."""
+    inside bbox (lon/lat): lon, lat, people (w_people), households (w_households), tract (zone). None without population_dir."""
     if paths.population is None:
         return None
     xmin, ymin, xmax, ymax = bbox
     f = ds.field
     t = ds.dataset(paths.population / POINTS.format(uf=uf)).to_table(
-        columns=["lon", "lat", "w_pes", "w_dom", "zona"],
+        columns=["lon", "lat", "w_people", "w_households", "zone"],
         filter=(f("lon") >= xmin) & (f("lon") <= xmax) & (f("lat") >= ymin) & (f("lat") <= ymax))
     p = t.to_pandas()
-    p = p[p["zona"].str[:7].isin(set(codes))]
-    return p.rename(columns={"w_pes": "people", "w_dom": "households", "zona": "cd_setor"}).reset_index(drop=True)
+    p = p[p["zone"].str[:7].isin(set(codes))]
+    return p.rename(columns={"w_people": "people", "w_households": "households", "zone": "cd_setor"}).reset_index(drop=True)
 
 
 def load_buildings(case, crs, cache):

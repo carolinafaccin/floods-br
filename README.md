@@ -75,7 +75,7 @@ A case is a flood extent and a study area. `--flood` runs any extent (with `--la
 |---|---|
 | `sources_dir` | Shared raw-data catalog. Reads the IBGE 2022 census tracts (`ibge/censo/2022/setores_censitarios/t1/br_setores.gpkg`) and the CNEFE 2022 of each state (`ibge/censo/2022/cnefe/t0/<code>_<uf>.csv`); for the paper, the layers of the 2024 GIS project (flood extent, 2010 census tracts, rivers, highways), the footprints in `google/open_buildings/vales_rs_2024/t1/` and the COREDE list in `spgg_rs/coredes/t1/`; for the outline of the Guaíba hydrographic region on the regional maps, the hydrographic regions of SEMA-RS in `sema_rs/regioes_hidrograficas/t0/` |
 | `outputs_dir` | This project's outputs: one folder per case and `detoni2025/`, each with `tables/` and `figures/`, and `cache/` |
-| `population_dir` | Population points, one folder per census year: `2022/pontos_uf=<IBGE state code>.parquet` with `lon`, `lat` (SIRGAS 2000), `w_pes` (residents), `w_dom` (occupied private dwellings) and `zona` (census tract). Optional: without it, the tables leave out people and households |
+| `population_dir` | Population points, one folder per census year: `2022/points_uf=<IBGE state code>.parquet` with `lon`, `lat` (SIRGAS 2000), `w_people` (residents), `w_households` (occupied private dwellings) and `zone` (census tract). Optional: without it, the tables leave out people and households |
 
 The population points are not distributed with this repository; the BrazilPop grids built from them are on Zenodo. Only aggregated results are published here.
 

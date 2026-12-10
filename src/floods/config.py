@@ -2,8 +2,8 @@
 
 - sources_dir      shared raw-data catalog (read only): census tracts and CNEFE 2022, flood extents, footprints
 - outputs_dir      this project's outputs: one folder per case and per paper (tables/, figures/), and cache/
-- population_dir   population points, one folder per census year (<year>/pontos_uf=<IBGE state code>.parquet,
-                   columns lon, lat, w_pes, w_dom, zona; SIRGAS 2000): the census population of each tract placed
+- population_dir   population points, one folder per census year (<year>/points_uf=<IBGE state code>.parquet,
+                   columns lon, lat, w_people, w_households, zone; SIRGAS 2000): the census population of each tract placed
                    on its addresses. Optional: without it, the people columns are left out.
 """
 import json
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # IBGE census 2022, national files under sources_dir
 TRACTS_2022 = "ibge/censo/2022/setores_censitarios/t1/br_setores.gpkg"       # tracts, situation, neighborhood
 CNEFE_2022 = "ibge/censo/2022/cnefe/t0/{uf}_{sigla}.csv"                     # addresses, one CSV per state
-POINTS = "2022/pontos_uf={uf}.parquet"                                       # under population_dir
+POINTS = "2022/points_uf={uf}.parquet"                                       # under population_dir
 
 UF = {"11": "RO", "12": "AC", "13": "AM", "14": "RR", "15": "PA", "16": "AP", "17": "TO", "21": "MA", "22": "PI",
       "23": "CE", "24": "RN", "25": "PB", "26": "PE", "27": "AL", "28": "SE", "29": "BA", "31": "MG", "32": "ES",
